@@ -79,6 +79,7 @@ local espSheriff = false
 local autoAim = false
 local killAura = false
 local auraRadius = 15
+local espObjects = {}
 
 local function createButton(text, yPos, parent)
     local btn = Instance.new("TextButton", parent)
@@ -104,37 +105,85 @@ local function updateButtonVisual(btn, state, text)
     end
 end
 
+function cleanESP()
+    for _, obj in pairs(espObjects) do
+        if obj then obj:Destroy() end
+    end
+    espObjects = {}
+end
+
+local function findRealPlayers()
+    local targets = {}
+    for _, model in pairs(workspace:GetDescendants()) do
+        if model:IsA("Model") and model:FindFirstChild("HumanoidRootPart") and model:FindFirstChildOfClass("Humanoid") then
+            local isBot = true
+            local pl = Players:GetPlayerFromCharacter(model)
+            if pl then
+                isBot = false
+            elseif model:FindFirstChild("Animate") or model:FindFirstChild("PlayerScripts") or model.Name == lPlayer.Name then
+                isBot = false
+            end
+            
+            if not isBot and model.Name ~= lPlayer.Name then
+                table.insert(targets, model)
+            end
+        end
+    end
+    return targets
+end
+
+local function checkIsSheriff(model)
+    local p = Players:GetPlayerFromCharacter(model)
+    if p and p:FindFirstChild("Backpack") then
+        if p.Backpack:FindFirstChild("Gun") or p.Backpack:FindFirstChild("Revolver") or p.Backpack:FindFirstChild("Pistol") then
+            return true
+        end
+    end
+    if model:FindFirstChild("Gun") or model:FindFirstChild("Revolver") or model:FindFirstChild("Pistol") or model:FindFirstChildOfClass("Tool") then
+        return true
+    end
+    if model:GetAttribute("Role") == "Sheriff" or model:GetAttribute("Sheriff") == true then
+        return true
+    end
+    return false
+end
+
 local function applyESP()
     cleanESP()
     if not (espPlayers or espSheriff) then return end
-    for _, p in pairs(Players:GetPlayers()) do
-        if p ~= lPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
-            local isSheriff = p.Backpack:FindFirstChild("Gun") or p.Character:FindFirstChild("Gun") or p.Character:FindFirstChild("Revolver")
-            if (isSheriff and espSheriff) or (not isSheriff and espPlayers) then
-                local box = Instance.new("BoxHandleAdornment")
-                box.Size = p.Character:GetExtentsSize() + Vector3.new(0.5, 0.5, 0.5)
-                box.Color3 = isSheriff and Color3.fromRGB(100, 150, 255) or Color3.fromRGB(255, 255, 255)
-                box.AlwaysOnTop = true
-                box.ZIndex = 5
-                box.Translucency = 0.5
-                box.Adornee = p.Character.HumanoidRootPart
-                box.Parent = p.Character.HumanoidRootPart
-                table.insert(espObjects, box)
-                local billboard = Instance.new("BillboardGui")
-                billboard.Size = UDim2.new(0, 100, 0, 30)
-                billboard.AlwaysOnTop = true
-                billboard.StudsOffset = Vector3.new(0, 3, 0)
-                billboard.Adornee = p.Character.HumanoidRootPart
-                local label = Instance.new("TextLabel", billboard)
-                label.Size = UDim2.new(1, 0, 1, 0)
-                label.BackgroundTransparency = 1
-                label.Text = isSheriff and "[SHERIFF] " .. p.Name or "[HUMAN] " .. p.Name
-                label.TextColor3 = isSheriff and Color3.fromRGB(120, 170, 255) or Color3.fromRGB(255, 255, 255)
-                label.Font = Enum.Font.Code
-                label.TextSize = 10
-                billboard.Parent = p.Character.HumanoidRootPart
-                table.insert(espObjects, billboard)
-            end
+    
+    local humanModels = findRealPlayers()
+    for _, model in pairs(humanModels) do
+        local isSheriff = checkIsSheriff(model)
+        
+        if (isSheriff and espSheriff) or (not isSheriff and espPlayers) then
+            local box = Instance.new("BoxHandleAdornment")
+            -- Фіксований розмір під тіло людини (ширина 4, висота 5.5, глибина 2), ігноруючи інструменти в руках
+            box.Size = Vector3.new(4, 5.5, 2)
+            box.Color3 = isSheriff and Color3.fromRGB(0, 150, 255) or Color3.fromRGB(255, 255, 255)
+            box.AlwaysOnTop = true
+            box.ZIndex = 5
+            box.Translucency = 0.5
+            box.Adornee = model.HumanoidRootPart
+            box.Parent = model.HumanoidRootPart
+            table.insert(espObjects, box)
+            
+            local billboard = Instance.new("BillboardGui")
+            billboard.Size = UDim2.new(0, 120, 0, 30)
+            billboard.AlwaysOnTop = true
+            billboard.StudsOffset = Vector3.new(0, 3.5, 0)
+            billboard.Adornee = model.HumanoidRootPart
+            
+            local label = Instance.new("TextLabel", billboard)
+            label.Size = UDim2.new(1, 0, 1, 0)
+            label.BackgroundTransparency = 1
+            label.Text = isSheriff and "[SHERIFF] " .. model.Name or "[HUMAN] " .. model.Name
+            label.TextColor3 = isSheriff and Color3.fromRGB(0, 150, 255) or Color3.fromRGB(255, 255, 255)
+            label.Font = Enum.Font.Code
+            label.TextSize = 11
+            
+            billboard.Parent = model.HumanoidRootPart
+            table.insert(espObjects, billboard)
         end
     end
 end
@@ -176,15 +225,6 @@ radiusUp.Font = Enum.Font.Code
 radiusUp.TextSize = 11
 radiusUp.ZIndex = 2
 roundCorners(radiusUp, 6)
-
-local espObjects = {}
-
-function cleanESP()
-    for _, obj in pairs(espObjects) do
-        if obj then obj:Destroy() end
-    end
-    espObjects = {}
-end
 
 RunService.Stepped:Connect(function()
     if noclip and lPlayer.Character then
@@ -237,33 +277,39 @@ radiusDown.MouseButton1Click:Connect(function()
 end)
 
 RunService.RenderStepped:Connect(function()
-    if (espPlayers or espSheriff) and math.random(1, 10) == 1 then applyESP() end
-    if lPlayer.Character and lPlayer.Character:FindFirstChild("HumanoidRootPart") then
-        local hrp = lPlayer.Character.HumanoidRootPart
-        local camera = workspace.CurrentCamera
-        if killAura or autoAim then
-            local targetPlayer = nil
+    if (espPlayers or espSheriff) and math.random(1, 8) == 1 then applyESP() end
+    
+    if killAura or autoAim then
+        local myCharacter = lPlayer.Character or workspace:FindFirstChild(lPlayer.Name)
+        if myCharacter and myCharacter:FindFirstChild("HumanoidRootPart") then
+            local hrp = myCharacter.HumanoidRootPart
+            local camera = workspace.CurrentCamera
+            
+            local humanModels = findRealPlayers()
+            local targetModel = nil
             local shortestDist = math.huge
-            for _, p in pairs(Players:GetPlayers()) do
-                if p ~= lPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") and p.Character:FindFirstChildOfClass("Humanoid") and p.Character:FindFirstChildOfClass("Humanoid").Health > 0 then
-                    local dist = (hrp.Position - p.Character.HumanoidRootPart.Position).Magnitude
+            
+            for _, model in pairs(humanModels) do
+                if model:FindFirstChild("HumanoidRootPart") and model:FindFirstChildOfClass("Humanoid") and model:FindFirstChildOfClass("Humanoid").Health > 0 then
+                    local dist = (hrp.Position - model.HumanoidRootPart.Position).Magnitude
                     if dist < shortestDist then
                         shortestDist = dist
-                        targetPlayer = p
+                        targetModel = model
                     end
                 end
             end
-            if targetPlayer then
+            
+            if targetModel then
                 if killAura and shortestDist <= auraRadius then
-                    local tool = lPlayer.Character:FindFirstChildOfClass("Tool")
+                    local tool = myCharacter:FindFirstChildOfClass("Tool")
                     if tool and tool:FindFirstChild("Handle") then
                         tool:Activate()
-                        firetouchinterest(tool.Handle, targetPlayer.Character.HumanoidRootPart, 0)
-                        firetouchinterest(tool.Handle, targetPlayer.Character.HumanoidRootPart, 1)
+                        firetouchinterest(tool.Handle, targetModel.HumanoidRootPart, 0)
+                        firetouchinterest(tool.Handle, targetModel.HumanoidRootPart, 1)
                     end
                 end
                 if autoAim and camera then
-                    camera.CFrame = CFrame.new(camera.CFrame.Position, targetPlayer.Character.HumanoidRootPart.Position)
+                    camera.CFrame = CFrame.new(camera.CFrame.Position, targetModel.HumanoidRootPart.Position)
                 end
             end
         end
